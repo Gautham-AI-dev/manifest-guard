@@ -1,0 +1,15 @@
+{
+  "default_model": "opencode/mimo-v2.6-flash-free",
+  "task_timeout_sec": 1800,
+  "tasks": [
+    {
+      "id": "T01",
+      "title": "Implement core auditor CLI",
+      "status": "completed",
+      "target_files": ["scripts/audit_project.py"],
+      "done": [
+        {"type": "minlines", "path": "scripts/audit_project.py", "min_lines": 100}
+      ]
+    }
+  ]
+}

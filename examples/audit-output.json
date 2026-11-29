@@ -1,0 +1,27 @@
+{
+  "tool": "ManifestGuard (vibeaitools.pro)",
+  "version": "1.0.0",
+  "project_root": "task-automator-agensi-skill",
+  "status": "PASS",
+  "strict": true,
+  "summary": {
+    "python_files_scanned": 1,
+    "syntax_errors": 0,
+    "empty_files": 0,
+    "ast_stubs": 0,
+    "todo_markers": 0,
+    "manifest_drift_count": 0
+  },
+  "findings": {
+    "syntax_errors": [],
+    "empty_files": [],
+    "ast_stubs": [],
+    "todo_markers": [],
+    "manifest": {
+      "present": true,
+      "manifest": "examples/tasks.json",
+      "tasks_checked": 1,
+      "drift": []
+    }
+  }
+}
