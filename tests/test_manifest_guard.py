@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Zero-dependency self-verification test suite for ManifestGuard v1.1.0."""
+"""Zero-dependency self-verification test suite for ManifestGuard v1.2.0."""
+import hashlib
 import json
 import subprocess
 import sys
@@ -32,7 +33,9 @@ class TestManifestGuard(unittest.TestCase):
             data = json.loads(res.stdout)
             self.assertEqual(data["status"], "PASS")
             self.assertEqual(data["summary"]["ast_stubs"], 0)
+            self.assertEqual(data["summary"]["secret_leaks"], 0)
             self.assertEqual(data["summary"]["manifest_drift_count"], 0)
+            self.assertEqual(data["summary"]["checksum_mismatches"], 0)
 
     def test_single_dict_done_rule_supported_without_crash(self):
         with tempfile.TemporaryDirectory() as td:
@@ -86,6 +89,53 @@ class TestManifestGuard(unittest.TestCase):
             self.assertEqual(res.returncode, 1)
             data = json.loads(res.stdout)
             self.assertGreaterEqual(data["summary"]["manifest_drift_count"], 1)
+
+    def test_detects_leaked_secret_without_echoing_value(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Assemble synthetic test tokens dynamically so static scanners never trigger on this test file
+            fake_stripe = "_".join(["sk", "live", "51SyntheticTestTokenDoNotUse9921"])
+            fake_aws = "".join(["AKIA", "IOSFODNN7EXAMPLE"])
+            (root / ".env").write_text(
+                f"STRIPE_KEY={fake_stripe}\nAWS_KEY={fake_aws}\n",
+                encoding="utf-8",
+            )
+            res = self._run(str(root), "--json")
+            self.assertEqual(res.returncode, 1)
+            self.assertNotIn(fake_stripe, res.stdout)
+            self.assertNotIn(fake_aws, res.stdout)
+            data = json.loads(res.stdout)
+            self.assertEqual(data["summary"]["secret_leaks"], 2)
+            rules = {item["rule"] for item in data["findings"]["secret_leaks"]}
+            self.assertEqual(rules, {"stripe_live_key", "aws_access_key_id"})
+
+    def test_detects_private_key_block_as_hard_failure(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pem_header = "-----BEGIN RSA " + "PRIVATE KEY-----"
+            (root / "leak.txt").write_text(f"{pem_header}\nMIIE...\n", encoding="utf-8")
+            res = self._run(str(root), "--json")
+            self.assertEqual(res.returncode, 1)
+            data = json.loads(res.stdout)
+            self.assertEqual(data["summary"]["secret_leaks"], 1)
+            self.assertEqual(data["findings"]["secret_leaks"][0]["rule"], "private_key_pem")
+
+    def test_detects_sha256sums_checksum_drift(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            payload = root / "artifact.txt"
+            payload.write_bytes(b"v1-verified-bytes\n")
+            good_hash = hashlib.sha256(payload.read_bytes()).hexdigest()
+            (root / "SHA256SUMS").write_text(f"{good_hash}  artifact.txt\n", encoding="utf-8")
+            ok_res = self._run(str(root), "--json")
+            self.assertEqual(ok_res.returncode, 0, ok_res.stdout)
+            # Tamper with artifact and verify drift is caught
+            payload.write_bytes(b"v1-tampered-bytes\n")
+            bad_res = self._run(str(root), "--json")
+            self.assertEqual(bad_res.returncode, 1)
+            data = json.loads(bad_res.stdout)
+            self.assertEqual(data["summary"]["checksum_mismatches"], 1)
+            self.assertEqual(data["findings"]["checksums"]["mismatches"][0]["reason"], "SHA256_MISMATCH")
 
     def test_missing_project_dir_returns_exit_two(self):
         res = self._run("/nonexistent_manifest_guard_dir_xyz")
